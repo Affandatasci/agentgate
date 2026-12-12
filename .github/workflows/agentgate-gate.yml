@@ -1,0 +1,63 @@
+# AgentGate release gate on GitHub.  Written in turn 5. NOT yet run on GitHub (only the commands inside were run on a PC).
+# What it does on every pull request that changes a bot folder:
+#   1. runs all AgentGate tests (with a throw-away Postgres)
+#   2. builds the dual lab copy, runs the case suite on the BASE version of whatsapp_bot and on the PR version
+#   3. runs the release gate (base vs change). Exit 1 = blocked = the check turns red.
+# It uses the offline fake model, so it needs NO secrets and costs nothing.
+name: agentgate-gate
+on:
+  pull_request:
+    paths: ["whatsapp_bot/**", "agentgate/**", "common/**"]
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: change
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        working-directory: change/agentgate
+        run: pip install -r requirements.txt
+      - name: Tests
+        working-directory: change/agentgate
+        run: python -m pytest -q
+      - name: Run cases on the PR version
+        working-directory: change/agentgate
+        run: python -m runner.run_cases --trials 1 --run-id change
+      - name: Run cases on the base version
+        if: github.event_name == 'pull_request'
+        working-directory: change/agentgate
+        env:
+          AGENTGATE_BOT_DIR: ${{ github.workspace }}/base/whatsapp_bot
+        run: python -m runner.run_cases --trials 1 --run-id base
+      - name: Release gate (base vs change)
+        if: github.event_name == 'pull_request'
+        working-directory: change/agentgate
+        run: python -m gate.gate --a base --b change
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentgate-results
+          path: change/agentgate/data/

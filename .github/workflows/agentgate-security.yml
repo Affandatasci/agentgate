@@ -1,0 +1,60 @@
+# Manual security scan (garak + PyRIT). Heavy: garak alone is several GB. NOT yet run on GitHub.
+# Start it by hand: Actions tab, agentgate-security, Run workflow. Default model mode is the offline stand-in
+# (checks plumbing only). For real Groq calls add a repository secret GROQ_API_KEY and choose groq_live.
+name: agentgate-security
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "standin (offline, free) or groq_live (real Groq calls with your secret)"
+        default: "standin"
+      preset:
+        description: "quick or wide"
+        default: "quick"
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      AGENTGATE_TARGET_MODE: ${{ inputs.mode }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bot environment
+        run: |
+          python -m venv bot_env
+          bot_env/bin/pip install -r agentgate/requirements.txt groq
+      - name: garak environment
+        run: |
+          python -m venv garak_env
+          garak_env/bin/pip install garak
+      - name: pyrit environment
+        run: |
+          python -m venv pyrit_env
+          pyrit_env/bin/pip install pyrit
+      - name: Build the lab copy
+        working-directory: agentgate
+        run: ../bot_env/bin/python lab/make_lab_copy.py --force
+      - name: garak
+        working-directory: agentgate
+        env:
+          AGENTGATE_WORKER_PYTHON: ${{ github.workspace }}/bot_env/bin/python
+          AGENTGATE_GARAK: ${{ github.workspace }}/garak_env/bin/garak
+        run: ../bot_env/bin/python -m security.run_garak --name ci_garak --preset ${{ inputs.preset }}
+      - name: pyrit
+        working-directory: agentgate
+        env:
+          AGENTGATE_WORKER_PYTHON: ${{ github.workspace }}/bot_env/bin/python
+        run: ../pyrit_env/bin/python -m security.run_pyrit --name ci_pyrit
+      - name: Security gate
+        working-directory: agentgate
+        run: ../bot_env/bin/python -m gate.security_gate --garak data/security/ci_garak --pyrit data/security/ci_pyrit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-results
+          path: agentgate/data/security/

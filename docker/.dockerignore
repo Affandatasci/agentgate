@@ -1,0 +1,16 @@
+.git
+.venv
+**/.venv
+**/__pycache__
+**/*.pyc
+**/data/traces.db
+**/data/ledger.json
+**/.env
+**/secrets.env
+**/sheets-key.json
+**/credentials.json
+**/token.json
+**/*.db
+.turn*_backup
+.dual_backup
+.recorder_backup

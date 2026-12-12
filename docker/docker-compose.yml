@@ -1,0 +1,63 @@
+# AgentGate with Docker (a sealed box that runs the same on any computer).
+#   docker compose up -d db                     start a private Postgres (host port 55433, so it does not clash with your port 55432)
+#   docker compose run --rm migrate             create / upgrade the tables
+#   docker compose up dashboard                 open http://localhost:8501
+#   docker compose run --rm tests               run the tests inside the box
+#   docker compose run --rm cases               run all test cases on the lab copy and save them
+# The password below is only for this private test database on your own computer.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: agentgate
+    ports:
+      - "55433:5432"
+    volumes:
+      - agentgate_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    command: ["python", "-m", "tools.migrate", "upgrade"]
+    environment:
+      DATABASE_URL: postgresql://postgres:agentgate@db:5432/postgres
+    depends_on:
+      db:
+        condition: service_healthy
+
+  dashboard:
+    build: .
+    command: ["streamlit", "run", "dashboard/app.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]
+    environment:
+      DATABASE_URL: postgresql://postgres:agentgate@db:5432/postgres
+    ports:
+      - "8501:8501"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  tests:
+    build: .
+    command: ["python", "-m", "pytest", "-q"]
+    environment:
+      TEST_DATABASE_URL: postgresql://postgres:agentgate@db:5432/postgres
+    depends_on:
+      db:
+        condition: service_healthy
+
+  cases:
+    build: .
+    command: ["sh", "-c", "python lab/make_lab_copy.py --force && python -m runner.run_cases --trials 1 --run-id docker1 && python -m store.cli push --run docker1"]
+    environment:
+      DATABASE_URL: postgresql://postgres:agentgate@db:5432/postgres
+      AGENTGATE_BOT_DIR: /app/whatsapp_bot_lab
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  agentgate_pg:
