@@ -1,0 +1,6 @@
+{
+  "max_pass_rate_drop": 0.02,
+  "alpha": 0.05,
+  "hard_groups": ["policy"],
+  "comment": "Fail when the overall pass rate drops by more than max_pass_rate_drop AND the exact test says it is not noise (p below alpha), OR when any case in a hard group (policy) that passed in A now fails in B. Known open findings are ignored."
+}

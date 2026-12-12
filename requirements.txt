@@ -1,0 +1,8 @@
+pytest
+flask
+requests
+tzdata
+asyncpg
+streamlit
+alembic
+sqlalchemy
